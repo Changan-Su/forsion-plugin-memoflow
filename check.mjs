@@ -451,7 +451,11 @@ const BLOCK_MARKER_RE = /^<!--\s*a\s+([A-Za-z0-9_-]+)\s*-->\s*$/
 
 // ── 落库:addMemo → 月文件 + 缓存 + firstMonth + 成就 + 活动日志 ──
 {
+  const flatBefore = T.flatAll()
   await T.addMemo('测试第一条 #tag1 #123')
+  const flatAfter = T.flatAll()
+  A.notEqual(flatAfter, flatBefore, '月文件变化会使扁平快照失效')
+  A.equal(T.flatAll(), flatAfter, '同一渲染阶段复用扁平快照')
   const monthText = V.get('闪念盒/2026-08.md')
   A.ok(monthText, '月文件写入 <workFolder>/YYYY-MM.md')
   A.ok(monthText.startsWith('# 2026-08\n'), '月头')

@@ -781,24 +781,31 @@ function enqueueWrite(job) {
 
 // ── 共享数据:左栏、主视图、活动栏、Mini 同一份(同一窗口经 bus,跨窗口经 pulse / watchFile) ──
 const db = { map: new Map(), loading: true, error: '', started: false, pending: null, dirty: null }
-/** 换掉一个月的内容。全量加载进行中时记下来:加载的快照可能比这次写入旧,收尾要重读这个月。 */
-function setMonth(ym, list) {
-  db.map.set(ym, list)
-  if (db.dirty) db.dirty.add(ym)
-}
 let tagIdx = null
 let mainMounts = 0
 let styleHandle = null
+// Flattening the monthly map is shared by the main, activity and Mini views.
+// Keep one derived snapshot until a month changes so a render pass does not
+// repeatedly rebuild the same long memo list.
+let flatCache = null
 const listSubs = new Set()
 const notifyList = () => { for (const cb of [...listSubs]) { try { cb() } catch { /* ignore */ } } }
-const flatAll = () => flatten(db.map)
+const invalidateDerived = () => { tagIdx = null; flatCache = null }
+/** 换掉一个月的内容。全量加载进行中时记下来:加载的快照可能比这次写入旧,收尾要重读这个月。 */
+function setMonth(ym, list) {
+  db.map.set(ym, list)
+  invalidateDerived()
+  if (db.dirty) db.dirty.add(ym)
+}
+const flatAll = () => { if (!flatCache) flatCache = flatten(db.map); return flatCache }
 /** 数据变了:标签索引作废,左栏与各视图都刷新。 */
-function touched(e) { tagIdx = null; notifyList(); bus.emit(e) }
+function touched(e) { invalidateDerived(); notifyList(); bus.emit(e) }
 async function reloadMonth(ym) {
   let list
   try { list = await readMonthRaw(ym) } catch { return } // 瞬时读失败:保留现有画面,绝不当「月已清空」
   if (list && list.length) db.map.set(ym, list)
   else db.map.delete(ym)
+  invalidateDerived()
 }
 /** quiet:有数据时后台刷新,界面不闪「加载中」。 */
 function loadStore(quiet) {
@@ -806,7 +813,7 @@ function loadStore(quiet) {
   if (!quiet) { db.loading = true; db.error = ''; touched({ type: 'store' }) }
   db.pending = (async () => {
     db.dirty = new Set()
-    try { db.map = await loadAll(); db.error = '' } catch (e) { db.error = (e && e.message) || String(e) }
+    try { db.map = await loadAll(); invalidateDerived(); db.error = '' } catch (e) { db.error = (e && e.message) || String(e) }
     while (db.dirty.size) { // 重读途中又有写入就再来一轮
       const months = [...db.dirty]
       db.dirty.clear()
@@ -2737,6 +2744,7 @@ if (globalThis.__MEMOFLOW_TEST__) {
     cacheFromMemos, bumpCacheObj, streakOf, buildDigestMessage, parseDigest, digestCorpus,
     safeHref, sanitizeFileName, renderMemoText, voiceAvailable, addMemo, quickCapture, memoToNote,
     loadAll, loadStore, rebuildCacheFromStore, upgradeCacheTags, wfRoot, timeOfIso, normTag, tagMatches,
+    flatAll,
     MSG, L, t, fmtDay, shortDay, weekDay, nMemos, nMonthFiles, nSubTags, joinList,
     buildTagIndex, suggestTags, listRows, listActiveKey, openRow, rowMenu, renameTagInText, renameTagInMonth, renameTagFlow, nav, setNav, keyedRows,
   })
